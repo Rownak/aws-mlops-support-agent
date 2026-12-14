@@ -1,0 +1,79 @@
+# design.md §9.1 (main config) and §9.2 (dataset sizes).
+# Secrets come from environment variables only (OPENAI_API_KEY, PINECONE_API_KEY, LANGSMITH_*).
+llm:
+  default: # reference configuration; all headline numbers use this
+    provider: openai # openai | ollama
+    model: gpt-4o-mini
+    temperature: 0
+  roles: # optional per-role overrides; an unset or empty role uses `default`
+    planner: {}
+    describer: {}
+    summarizer: {}
+    generator: {}
+    agent: {}
+    # Example ablation overrides (not enabled in the MVP):
+    # describer: {provider: ollama, model: "qwen2.5-coder:14b"}
+    # planner:   {provider: ollama, model: "qwen3:8b", think: false}
+  providers:
+    openai:
+      api_key_env: OPENAI_API_KEY
+    ollama:
+      base_url: http://localhost:11434
+      num_ctx: 8192
+      concurrency: 2 # parallel requests; tune to VRAM (16 GB GPU)
+embedding:
+  provider: openai # fixed for the MVP; changing it changes the dimension -> new index
+  model: text-embedding-3-small
+  dimension: 1536
+  metric: cosine
+vector_store:
+  provider: pinecone
+  index: coding-assistant
+code_active: code_desc # which code corpus search_code uses; eval retrieval runs both
+corpora:
+  code_desc:
+    namespace: code-desc
+    embed_field: description # ingest: becomes page_content (what is embedded)
+    payload_fields: [code, description]
+    k: 5
+    threshold: 0.0 # normalized [0, 1] score; set from CosQA valid split
+    context_budget_tokens: 2500
+  code_raw: # baseline
+    namespace: code-raw
+    embed_field: code
+    payload_fields: [code]
+    k: 5
+    threshold: 0.0 # tuned separately: score distributions differ per variant
+    context_budget_tokens: 2500
+  docs:
+    namespace: docs
+    embed_field: chunk_text # ingest: becomes page_content (what is embedded)
+    payload_fields: [chunk_text, title, uri]
+    k: 5
+    threshold: 0.0 # normalized [0, 1] score; set from FreshStack held-out sample
+    context_budget_tokens: 3000
+description_gen:
+  prompt_version: v1
+  cache_path: data/cache/descriptions.jsonl # key includes provider, model and prompt_version
+generation:
+  max_validator_retries: 1
+router:
+  type: planner # planner | agent
+runtime:
+  timeout_s: 30
+  retries: 2
+
+datasets:
+  seed: 42 # one seed drives all sampling below
+  code:
+    name: cosqa
+    eval_split: test
+    tune_split: valid
+    n_queries: 200 # eval queries
+    pool_size: 5000 # TOTAL indexed code items: relevant items + distractors
+    tune_n_queries: 100 # valid-split queries, used only for thresholds and prompts
+  docs:
+    name: freshstack-langchain
+    n_queries: 100
+    tune_n_queries: 50 # non-overlapping with the eval queries
+    max_corpus_chunks: null # null = full docs-only corpus

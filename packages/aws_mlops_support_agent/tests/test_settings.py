@@ -105,9 +105,14 @@ def test_rag_config_loaded_from_project_config_yml():
     rag = settings.load_settings().rag
     assert rag.vectorstore.collection_name == "aws-support-agent-idx"
     assert rag.retriever.min_top_score == 0.35
-    # codepipeline is commented out in config.yml today; codebuild is the
-    # only source actually ingested.
-    assert {s.options["id"] for s in rag.sources} == {"codebuild"}
+    # Four AWS services are enabled in config.yml: CodeBuild, CodePipeline,
+    # CodeDeploy, and Amazon ECR (see config.yml sources).
+    assert {s.options["id"] for s in rag.sources} == {
+        "codebuild",
+        "codepipeline",
+        "codedeploy",
+        "AmazonECR",
+    }
 
 
 def test_config_yml_collection_name_wins_over_env(monkeypatch):

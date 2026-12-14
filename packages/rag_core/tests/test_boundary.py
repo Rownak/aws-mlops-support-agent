@@ -18,7 +18,7 @@ import pytest
 
 # Distribution names that are PROJECTS, not the engine. Any import rooted at
 # one of these is a boundary violation. A new project package gets added here.
-PROJECT_PACKAGES = {"aws_mlops_support_agent", "scifact_rag"}
+PROJECT_PACKAGES = {"aws_mlops_support_agent", "scifact_rag", "code_doc_rag"}
 
 RAG_CORE_PKG = Path(__file__).resolve().parents[1]  # packages/rag_core/
 RAG_CORE_SRC = RAG_CORE_PKG / "src" / "rag_core"

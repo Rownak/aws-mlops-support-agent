@@ -21,6 +21,7 @@ conflicts = [[
 members = [
     "aws-mlops-support-agent",
     "aws-mlops-workspace",
+    "code-doc-rag",
     "finance-report-rag",
     "rag-bench-eval",
     "rag-core",
@@ -229,6 +230,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "aws-mlops-support-agent" },
+    { name = "code-doc-rag" },
     { name = "rag-bench-eval" },
     { name = "rag-core" },
 ]
@@ -242,6 +244,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aws-mlops-support-agent", editable = "packages/aws_mlops_support_agent" },
+    { name = "code-doc-rag", editable = "packages/code_doc_rag" },
     { name = "rag-bench-eval", editable = "packages/rag_bench_eval" },
     { name = "rag-core", editable = "packages/rag_core" },
 ]
@@ -460,6 +463,25 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/76/d4/81420972a676e8ffea40450d8c8c92943e7218a78fe9b64359836cc9876b/click-8.4.2.tar.gz", hash = "sha256:9a6cea6e60b17ebe0a44c5cc636d94f09bd66142c1cd7d8b4cd731c4917a15f6", size = 338000, upload-time = "2026-06-24T17:45:15.148Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fb/e2/79c688af8b210d232694e31e59da9f6ec747bae31c3f5946e4e9b98860d5/click-8.4.2-py3-none-any.whl", hash = "sha256:e6f9f66136c816745b9d65817da91d61d957fb16e02e4dcd0552553c5a197b76", size = 119243, upload-time = "2026-06-24T17:45:13.73Z" },
+]
+
+[[package]]
+name = "code-doc-rag"
+version = "0.1.0"
+source = { editable = "packages/code_doc_rag" }
+dependencies = [
+    { name = "datasets" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "rag-core", extra = ["openai"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "datasets", specifier = ">=3.0" },
+    { name = "pydantic", specifier = ">=2.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "rag-core", extras = ["openai"], editable = "packages/rag_core" },
 ]
 
 [[package]]

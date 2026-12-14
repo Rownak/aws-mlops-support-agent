@@ -15,6 +15,7 @@ dependencies = [
     "rag-core",
     "aws-mlops-support-agent",
     "rag-bench-eval",
+    "code-doc-rag",
 ]
 
 [tool.uv.workspace]
@@ -25,6 +26,7 @@ members = ["packages/*"]
 rag-core = { workspace = true }
 aws-mlops-support-agent = { workspace = true }
 rag-bench-eval = { workspace = true }
+code-doc-rag = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -38,6 +40,7 @@ testpaths = [
     "packages/rag_core/tests",
     "packages/aws_mlops_support_agent/tests",
     "packages/rag_bench_eval/tests",
+    "packages/code_doc_rag/tests",
 ]
 # Three packages' test dirs have no __init__.py, and two happen to share a
 # basename (test_settings.py) — the default "prepend" import mode requires

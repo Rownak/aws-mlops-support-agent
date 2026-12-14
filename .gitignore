@@ -232,3 +232,6 @@ deploy/aws_setup/
 
 # Testing
 packages/finance_report_rag/
+
+# code_doc_rag eval outputs
+packages/code_doc_rag/eval/results/

@@ -18,16 +18,16 @@ Get both benchmark corpora ingested into one Pinecone index (`code-desc`, `code-
 
 ## Phase 0 — Setup and verification (≈ 55 min)
 
-- [ ] Create the package skeleton from `design.md` §15 (empty modules are fine); wire `ruff`, `pytest` and a CI job for the new tests and the §4.3 tests
-- [ ] Run `uv run pytest` now and record which existing tests already fail (the baseline), so any later failure is attributable to this work
-- [ ] Verify CosQA (CoIR) on Hugging Face: field names, `score` column, test/valid splits, and that queries are natural language
-- [ ] Verify FreshStack LangChain (time-box 45 min):
+- [x] Create the package skeleton from `design.md` §15 (empty modules are fine); wire `ruff`, `pytest` and a CI job for the new tests and the §4.3 tests
+- [x] Run `uv run pytest` now and record which existing tests already fail (the baseline), so any later failure is attributable to this work
+- [x] Verify CosQA (CoIR) on Hugging Face: field names, `score` column, test/valid splits, and that queries are natural language
+- [x] Verify FreshStack LangChain (time-box 45 min):
   - corpus size and chunk size
   - a field or path that identifies documentation files vs. source code
   - how relevance maps to chunks (nugget-level judgments → binary chunk label); write the rule down
   - if the labels can't be mapped cleanly, stop and switch to the fallback benchmark (CodeRAG-Bench library docs) and update `design.md` §5.3 and §16
-- [ ] `config.py`: load and validate the YAML from §9.1 and §9.2 (pydantic); resolve each LLM role to provider + model
-- [ ] Read `rag_core`'s `llm/factory.py` and `embeddings/factory.py`: do they cover OpenAI, Ollama (OpenAI-compatible base URL) and structured output? Reuse them (design §4.2). Write `llm.py` only for the gap: resolving each role to provider + model + parameters
+- [x] `config.py`: load and validate the YAML from §9.1 and §9.2 (pydantic); resolve each LLM role to provider + model
+- [x] Read `rag_core`'s `llm/factory.py` and `embeddings/factory.py`: do they cover OpenAI, Ollama (OpenAI-compatible base URL) and structured output? Reuse them (design §4.2). Write `llm.py` only for the gap: resolving each role to provider + model + parameters
   - *If `llm.py` is needed, it is a deviation from §15: add it to the folder structure.*
 
 ## Phase 1 — `rag_core` changes and shared ingest helpers (≈ 1 h 30 min)
