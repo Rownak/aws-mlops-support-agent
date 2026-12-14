@@ -5,6 +5,8 @@ Corpus-agnostic: takes plain dicts, no rag_bench_eval dataset dependency.
 
 import math
 
+import numpy as np
+
 
 def ndcg_at_k(ranked_doc_ids: list[str], qrels_for_query: dict[str, int], k: int) -> float:
     """Normalized discounted cumulative gain at rank k.
@@ -62,3 +64,35 @@ def mean_ndcg_at_k(
         query_id: ndcg_at_k(ranked, qrels.get(query_id, {}), k)
         for query_id, ranked in per_query_ranked.items()
     }
+
+
+def paired_bootstrap_ci(
+    scores_a: dict[str, float],
+    scores_b: dict[str, float],
+    n_resamples: int = 10_000,
+    alpha: float = 0.05,
+    seed: int = 0,
+) -> tuple[float, float, float]:
+    """Paired bootstrap CI for the mean per-query difference ``a - b``.
+
+    Both systems must be scored on the same queries (`{query_id: score}`). Queries
+    are resampled with replacement as pairs, so the per-query correlation between
+    the two systems is kept; that is why a paired interval is much tighter than two
+    separate ones. Returns ``(mean_diff, lo, hi)``, a percentile interval at
+    ``1 - alpha`` coverage. If it contains 0 the systems are tied at this sample size.
+    A fixed `seed` makes the result reproducible.
+    """
+    if set(scores_a) != set(scores_b):
+        raise ValueError("scores_a and scores_b must cover the same query ids")
+    if not scores_a:
+        raise ValueError("need at least one query")
+
+    ids = sorted(scores_a)  # fixed order so the seed alone determines the result
+    diffs = np.array([scores_a[i] - scores_b[i] for i in ids], dtype=float)
+
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, len(diffs), size=(n_resamples, len(diffs)))
+    boot_means = diffs[picks].mean(axis=1)
+
+    lo, hi = np.percentile(boot_means, [100 * alpha / 2, 100 * (1 - alpha / 2)])
+    return float(diffs.mean()), float(lo), float(hi)

@@ -64,3 +64,46 @@ Sprint1_Phase0: code_doc_rag skeleton, config, dataset verification
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
+
+---
+
+# Phase 1 — `rag_core` changes and shared ingest helpers (2026-12-13)
+
+## Decisions (asked and confirmed)
+- **Pool includes tune relevant items.** `build_pool` gets the relevant items of eval **and** tune queries, so thresholds are tuned against an index that contains their answers. Design §9.2 rule 2 updated.
+- **Docs tune queries come from the tail** of the seeded permutation, eval from the head: disjoint, and eval can grow to any N without touching tune. Design §5.3 updated.
+- Distractors come from every non-relevant corpus item (CosQA `partition` ignored).
+- `Plan` (schema only) added to `plan.py` because `AssistantResponse` needs it; the §6.1 post-planner rules stay in Sprint 3.
+
+## `rag_core` (all additive)
+- `PineconeStore.get_store(use_sparse=False, namespace=None)`: `namespace` is passed to `PineconeVectorStore` only when not `None`; `use_sparse` stays the first positional argument.
+- `PineconeRetriever(..., id_key="chunk_id")`.
+- `PineconeStore.check_compatible(embedding_model, metric)`: `ValueError` for an unknown model, a missing index, a dimension mismatch or a metric mismatch. Never called by `rag_core` (an AST test enforces it).
+- `paired_bootstrap_ci(scores_a, scores_b, n_resamples=10_000, alpha=0.05, seed=0)` in `evals/metrics.py`: inputs are `{query_id: score}` dicts over the same queries, queries resampled in pairs, percentile interval, returns `(mean_diff, lo, hi)`.
+- `PerQueryResult.scores: dict[str, float]` (default empty), filled by `run_evaluation` with every requested metric. `rag_bench_eval` builds its result JSON field by field ([evaluator.py:35](../../../rag_bench_eval/src/rag_bench_eval/evaluator.py)), so its output is unchanged.
+- Tests (§4.3): new `test_pinecone_store.py` (same kwargs with no namespace, namespace pass-through, positional `use_sparse`, `create_collection(use_sparse=False)` is cosine and the default stays dotproduct, `check_compatible` on every failure, nothing calls it); extended `test_pinecone_retriever.py`, `test_ir_runner.py`, `test_evals_metrics.py` (hand-computed bootstrap cases, identical systems give `(0, 0, 0)`, seed determinism, mismatched ids). `test_boundary.py` passes.
+- CI `code-doc-rag` job now runs these five rag_core test files.
+
+## `code_doc_rag`
+- `models.py`: `SearchInput`, `Evidence`, `SearchOutput`, `DiscoverItem`, `GenerateOutput`, `AssistantResponse` per §7. `Evidence` has no builder from `SearchResult` yet (needs the score normalization; Sprint 2 `tools.py`).
+- `ingest/common.py`: `seeded_permutation`, `sample_queries` (nested prefix), `sample_eval_and_tune` (head/tail), `build_pool` (relevant first, seeded distractors, errors if `pool_size` is below the relevant count or the corpus is too small), `dataset_config_hash` (canonical JSON, 16 hex chars) and `check_config_hash` (raises on mismatch, including a missing stored hash).
+- Tests: `test_ingest_common.py`, `test_models.py`.
+
+## Result
+- Full `uv run pytest`: **370 passed, 0 failed** (baseline had 1 failure, fixed in Phase 0 follow-up). `ruff` clean on `packages/code_doc_rag`.
+
+## Stage / commit
+Draft message:
+
+```
+Sprint1_Phase1: rag_core additions + code_doc_rag models and sampling helpers
+
+- rag_core (additive): get_store(namespace), PineconeRetriever(id_key),
+  PineconeStore.check_compatible, paired_bootstrap_ci, PerQueryResult.scores
+- code_doc_rag: §7 models, seeded sampling, pool builder, dataset config hash
+- Pool now includes tune queries' relevant items; docs tune set taken from the
+  permutation tail (design §5.3, §9.2 updated)
+- Tests per design §4.3; CI job runs them; full suite green (370 passed)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+```

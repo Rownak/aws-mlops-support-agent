@@ -29,6 +29,9 @@ class PerQueryResult:
     ndcg_at_10: float
     latency_ms: int
     retrieved: list[str]
+    # Every requested metric for this query, e.g. {"ndcg@10": 0.4, "recall@10": 1.0}.
+    # Needed for paired comparisons between two runs; empty by default.
+    scores: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -90,6 +93,7 @@ def run_evaluation(
                 ndcg_at_10=ndcg_at_k(retrieved, qrels_for_query, 10),
                 latency_ms=latency_ms,
                 retrieved=retrieved[:10],
+                scores=scores,
             )
         )
 

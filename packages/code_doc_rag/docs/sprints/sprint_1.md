@@ -33,20 +33,20 @@ Get both benchmark corpora ingested into one Pinecone index (`code-desc`, `code-
 ## Phase 1 — `rag_core` changes and shared ingest helpers (≈ 1 h 30 min)
 
 `rag_core` (additive; design §4.1, tests per §4.3):
-- [ ] `PineconeStore.get_store(namespace=None)`: unchanged when `None`
-- [ ] `PineconeRetriever(id_key="chunk_id")`: new optional parameter
-- [ ] `PineconeStore.check_compatible(embedding_model, metric)`: fail fast with a clear message; not called from existing paths
-- [ ] `paired_bootstrap_ci` in `evals/metrics.py`, and `PerQueryResult.scores` (default empty) filled in `run_evaluation`
-- [ ] Tests (§4.3): same `PineconeVectorStore` kwargs with no namespace; default `chunk_id` and custom `id_key`; `PerQueryResult.scores` default and unchanged serialization; bootstrap on hand-computed vectors (identical systems contain 0, fixed seed is deterministic); mismatched dimension/metric raises and `RagCore` never calls it; `create_collection(use_sparse=False)` is cosine; `test_boundary.py` passes
+- [x] `PineconeStore.get_store(namespace=None)`: unchanged when `None`
+- [x] `PineconeRetriever(id_key="chunk_id")`: new optional parameter
+- [x] `PineconeStore.check_compatible(embedding_model, metric)`: fail fast with a clear message; not called from existing paths
+- [x] `paired_bootstrap_ci` in `evals/metrics.py`, and `PerQueryResult.scores` (default empty) filled in `run_evaluation`
+- [x] Tests (§4.3): same `PineconeVectorStore` kwargs with no namespace; default `chunk_id` and custom `id_key`; `PerQueryResult.scores` default and unchanged serialization; bootstrap on hand-computed vectors (identical systems contain 0, fixed seed is deterministic); mismatched dimension/metric raises and `RagCore` never calls it; `create_collection(use_sparse=False)` is cosine; `test_boundary.py` passes
 
 `code_doc_rag`:
-- [ ] `models.py`: `Evidence` and the other §7 models
-- [ ] `ingest/common.py`: seeded sampling helpers
+- [x] `models.py`: `Evidence` and the other §7 models
+- [x] `ingest/common.py`: seeded sampling helpers
   - nested query samples (first N of a seeded permutation)
   - tune and eval samples are disjoint
   - pool builder: all relevant items for sampled queries, then seeded distractors up to `pool_size`; error if `pool_size` < relevant count
   - dataset config hash (§9.2 rule 5)
-- [ ] Unit tests: sampling nesting, relevant-items-always-in-pool, pool-size error, stale config hash
+- [x] Unit tests: sampling nesting, relevant-items-always-in-pool, pool-size error, stale config hash
 
 ## Phase 2 — CosQA ingestion and descriptions (≈ 1 h 30 min)
 

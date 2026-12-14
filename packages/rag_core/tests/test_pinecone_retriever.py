@@ -58,3 +58,17 @@ def test_search_omits_filter_kwarg_when_none():
     retriever.search("q")
 
     assert "filter" not in stub.last_call[1]
+
+
+def test_default_id_key_still_reads_chunk_id():
+    doc = Document(page_content="x", metadata={"chunk_id": "c1", "doc_id": "d1"})
+    retriever = PineconeRetriever(vectorstore=_StubVectorstore([(doc, 0.5)]))
+
+    assert retriever.search("q")[0].doc_id == "c1"
+
+
+def test_custom_id_key_reads_that_metadata_field():
+    doc = Document(page_content="x", metadata={"chunk_id": "c1", "doc_id": "d1"})
+    retriever = PineconeRetriever(vectorstore=_StubVectorstore([(doc, 0.5)]), id_key="doc_id")
+
+    assert retriever.search("q")[0].doc_id == "d1"

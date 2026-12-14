@@ -193,7 +193,7 @@ Mapping to `Evidence` (§7):
 
 - Use FreshStack's provided chunks **as is**. Re-chunking would break the mapping to the relevance labels.
 - **Docs-only restriction:** keep chunks from documentation files (`.md`, `.mdx`, `.rst`, `.ipynb` docs pages) and drop source-code chunks.
-- **Queries:** keep only queries with at least one relevant chunk left after the restriction, then take the first `n_queries` of a seeded permutation (§9.2). A separate, non-overlapping held-out sample (`tune_n_queries`) is used for threshold tuning.
+- **Queries:** keep only queries with at least one relevant chunk left after the restriction, then take the first `n_queries` of a seeded permutation (§9.2). A separate held-out sample (`tune_n_queries`), taken from the **tail** of the same permutation so it never overlaps the eval head, is used for threshold tuning.
 - **Corpus size:** the full docs-only corpus is indexed by default (`max_corpus_chunks: null`). Capping it follows the same rule as the code pool: all relevant chunks for the sampled queries are always kept.
 - **Relevance:** binary labels at the chunk level, derived from FreshStack's judgments. This is our adaptation; FreshStack's official metrics are nugget-based and differ.
 - **Snapshot:** record the dataset version and the repo snapshot date in `corpus_version` and `snapshot_date`.
@@ -406,7 +406,7 @@ datasets:
 
 **Sampling rules**
 1. **Nested samples.** Queries are drawn as the first N of one seeded permutation, so the 200-query set is always a subset of a 500-query set. Results at different sizes are directly comparable.
-2. **Pool construction.** All relevant items for the sampled queries are always included; the remaining `pool_size − |relevant|` slots are filled from a seeded permutation of the non-relevant items. If `pool_size < |relevant|`, ingestion fails with an error.
+2. **Pool construction.** All relevant items for the sampled queries (eval **and** tune, so both can be scored against the same index) are always included; the remaining `pool_size − |relevant|` slots are filled from a seeded permutation of the non-relevant items. If `pool_size < |relevant|`, ingestion fails with an error.
 3. **Cost drivers.** `n_queries` mostly costs evaluation time (one embedding per query). `pool_size` drives description-generation cost and also retrieval difficulty, so it is printed beside every result table.
 4. **Split safety.** `tune` commands read only `tune_split`; `eval` commands read only `eval_split`. Tuning against the eval split is refused, not warned about. The docs corpus has no named split: its tuning queries are the non-overlapping held-out sample (`tune_n_queries`), and the same refusal applies.
 5. **Config hash.** Ingestion stores a hash of the dataset section (`seed`, sizes, splits) with each namespace. `eval` refuses to run when the stored hash does not match the current config, so a changed `n_queries` or `pool_size` forces a re-ingest. The description cache makes re-ingesting items it has already seen free.

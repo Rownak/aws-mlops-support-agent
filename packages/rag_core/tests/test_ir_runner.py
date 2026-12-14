@@ -96,3 +96,27 @@ def test_limit_caps_query_count():
         limit=1,
     )
     assert len(result.per_query) == 1
+
+
+def test_per_query_scores_hold_every_requested_metric():
+    result = run_evaluation(
+        retriever=_FakeRetriever(["d1", "d2", "d3", "d4"]),
+        queries=QUERIES,
+        qrels=QRELS,
+        experiment="fake",
+        config={},
+        dataset="toy",
+        metrics=["recall@10", "mrr@10"],
+    )
+
+    # Both relevant docs are in the top 10 (recall 1) and d1 is rank 1 (mrr 1).
+    assert result.per_query[0].scores == {"recall@10": 1.0, "mrr@10": 1.0}
+
+
+def test_per_query_scores_default_is_empty():
+    from rag_core.evals.ir_runner import PerQueryResult
+
+    pq = PerQueryResult(query_id="q", ndcg_at_10=0.5, latency_ms=1, retrieved=["d"])
+    assert pq.scores == {}
+    other = PerQueryResult(query_id="q2", ndcg_at_10=0.5, latency_ms=1, retrieved=[])
+    assert other.scores is not pq.scores  # no shared mutable default

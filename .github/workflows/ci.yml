@@ -98,8 +98,12 @@ jobs:
           uv run ruff format --check packages/code_doc_rag
 
       # test_boundary.py proves rag_core imports nothing from code_doc_rag (design §4.3).
-      # The §4.3 test files are listed explicitly; add each as it is written (Phase 1).
+      # The §4.3 test files are listed explicitly (add any new one here).
       - name: Tests
         run: |
           uv run pytest -q packages/code_doc_rag/tests \
-            packages/rag_core/tests/test_boundary.py
+            packages/rag_core/tests/test_boundary.py \
+            packages/rag_core/tests/test_pinecone_store.py \
+            packages/rag_core/tests/test_pinecone_retriever.py \
+            packages/rag_core/tests/test_ir_runner.py \
+            packages/rag_core/tests/test_evals_metrics.py

@@ -78,3 +78,55 @@ def test_precision_truncates_to_k():
 
 def test_precision_empty_ranking_returns_zero():
     assert precision_at_k([], QRELS, k=5) == 0.0
+
+
+# --- paired_bootstrap_ci ------------------------------------------------------
+
+import pytest  # noqa: E402
+
+from rag_core.evals.metrics import paired_bootstrap_ci  # noqa: E402
+
+
+def test_bootstrap_hand_computed_constant_difference():
+    # Every query is better by exactly 1, so every resample has mean 1.
+    a = {"q1": 1.0, "q2": 1.0, "q3": 1.0}
+    b = {"q1": 0.0, "q2": 0.0, "q3": 0.0}
+    assert paired_bootstrap_ci(a, b) == (1.0, 1.0, 1.0)
+
+
+def test_bootstrap_hand_computed_mean_and_bounds():
+    # diffs = [0.5, 0, 0.5] -> mean 1/3; no resample mean can leave [0, 0.5].
+    a = {"q1": 1.0, "q2": 0.0, "q3": 0.5}
+    b = {"q1": 0.5, "q2": 0.0, "q3": 0.0}
+    mean, lo, hi = paired_bootstrap_ci(a, b)
+    assert mean == pytest.approx(1 / 3)
+    assert 0.0 <= lo <= mean <= hi <= 0.5
+
+
+def test_bootstrap_identical_systems_interval_contains_zero():
+    scores = {"q1": 0.2, "q2": 0.9, "q3": 0.4, "q4": 0.0}
+    assert paired_bootstrap_ci(scores, dict(scores)) == (0.0, 0.0, 0.0)
+
+
+def test_bootstrap_ties_with_noise_contain_zero():
+    a = {"q1": 1.0, "q2": 0.0, "q3": 1.0, "q4": 0.0}
+    b = {"q1": 0.0, "q2": 1.0, "q3": 1.0, "q4": 0.0}  # diffs +1, -1, 0, 0
+    mean, lo, hi = paired_bootstrap_ci(a, b)
+    assert mean == 0.0
+    assert lo <= 0.0 <= hi
+
+
+def test_bootstrap_fixed_seed_is_deterministic_and_seed_matters():
+    a = {f"q{i}": (i * 0.37) % 1 for i in range(30)}
+    b = {f"q{i}": (i * 0.61) % 1 for i in range(30)}
+    # Few resamples + continuous scores, so two seeds cannot land on the same interval.
+    run = lambda seed: paired_bootstrap_ci(a, b, n_resamples=200, seed=seed)  # noqa: E731
+    assert run(1) == run(1)
+    assert run(1) != run(2)
+
+
+def test_bootstrap_rejects_mismatched_or_empty_queries():
+    with pytest.raises(ValueError, match="same query ids"):
+        paired_bootstrap_ci({"q1": 1.0}, {"q2": 1.0})
+    with pytest.raises(ValueError, match="at least one"):
+        paired_bootstrap_ci({}, {})

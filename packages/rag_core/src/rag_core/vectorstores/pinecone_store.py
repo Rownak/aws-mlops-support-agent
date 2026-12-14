@@ -134,7 +134,7 @@ class PineconeStore:
         self.collection_name = name
         logger.info(f"Index set to: {name}")
 
-    def get_store(self, use_sparse: bool = False) -> Any:
+    def get_store(self, use_sparse: bool = False, namespace: Optional[str] = None) -> Any:
         """
         Get the LangChain PineconeVectorStore instance.
 
@@ -145,6 +145,9 @@ class PineconeStore:
                 sparse values are supplied per-upsert rather than declared on
                 the vector store object, so this flag currently only guards
                 against use on a non-dotproduct index.
+            namespace: Pinecone namespace to read/write, so several corpora can
+                share one index. ``None`` (default) builds the store exactly as
+                before, i.e. the index's default namespace.
 
         Returns:
             PineconeVectorStore instance configured with current settings
@@ -173,9 +176,14 @@ class PineconeStore:
                     "(dense + sparse) search requires a 'dotproduct' index."
                 )
 
+        kwargs: dict = {}
+        if namespace is not None:  # only then: None must build the store exactly as before
+            kwargs["namespace"] = namespace
+
         return PineconeVectorStore(
             index=self._index(),
             embedding=self.embedding,
+            **kwargs,
         )
 
     def create_collection(
@@ -450,6 +458,43 @@ class PineconeStore:
         if not name:
             raise ValueError("Index name must be provided")
         return self.client.describe_index(name)
+
+    def check_compatible(self, embedding_model: str, metric: str) -> None:
+        """
+        Fail fast if the index cannot serve ``embedding_model`` with ``metric``.
+
+        Opt-in: no existing startup path calls this, so the AWS support agent is
+        unaffected. A mismatch otherwise surfaces late, as an opaque Pinecone
+        error on the first upsert or as silently wrong scores.
+
+        Args:
+            embedding_model: Embedding model name (must be in EMBEDDING_DIMENSIONS)
+            metric: Expected index metric, e.g. "cosine"
+
+        Raises:
+            ValueError: unknown model, missing index, or a dimension/metric mismatch
+        """
+        expected_dim = EMBEDDING_DIMENSIONS.get(embedding_model)
+        if expected_dim is None:
+            raise ValueError(
+                f"Unknown embedding model '{embedding_model}': add its dimension to "
+                f"EMBEDDING_DIMENSIONS. Known: {sorted(EMBEDDING_DIMENSIONS)}"
+            )
+        if not self.collection_exists():
+            raise ValueError(f"Index '{self.collection_name}' does not exist.")
+
+        info = self.get_collection_info()
+        if info.dimension != expected_dim:
+            raise ValueError(
+                f"Index '{self.collection_name}' has dimension {info.dimension} but "
+                f"{embedding_model} produces {expected_dim}. Use a new index."
+            )
+        if info.metric != metric:
+            raise ValueError(
+                f"Index '{self.collection_name}' uses metric '{info.metric}' but "
+                f"'{metric}' is required. Recreate it, e.g. "
+                "create_collection(use_sparse=False) gives cosine."
+            )
 
     def get_vector_size(self, collection_name: Optional[str] = None) -> Optional[int]:
         """
