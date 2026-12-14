@@ -107,3 +107,56 @@ Sprint1_Phase1: rag_core additions + code_doc_rag models and sampling helpers
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
+
+---
+
+# Phase 2 — CosQA ingestion and descriptions (2026-12-13)
+
+**Status: code and tests done; the full description run and the live Pinecone upsert are waiting for your go-ahead** (see "Not done yet").
+
+## Decisions (asked and confirmed)
+- Spend: smoke test first, full run only after approval.
+- A relevant item whose description fails is left out of both namespaces and its queries are dropped (counted, listed in the manifest).
+- Pinecone index is a new, separate one named **`code-doc-rag`** (config and design §9.1 updated from `coding-assistant`).
+- Prompt v1 was tightened after the smoke test (below).
+
+## `ingest/describe.py`
+- `PROMPTS["v1"]`, `build_prompt`, `cache_key = sha256(code \0 prompt_version \0 provider:model)`.
+- `DescriptionCache`: append-only JSONL, written as each result arrives (a crash loses nothing; a rerun resumes).
+- `describe_all(codes, llm, ...)`: async, semaphore for concurrency (default 8, or Ollama's `concurrency`), `max_retries=3` with `backoff_s * 2**n`, per-item failure goes to `failed` and never stops the rest; empty replies count as failures. Returns descriptions, failures, cache hits, calls and token usage (for the cost line of the report).
+- The prompt text is **not** part of the cache key, only its version name. So a prompt edit means a new version (`v2`), or a cache wipe if nothing is released yet (done once, below).
+
+## `ingest/cosqa.py`
+- `load_cosqa`: reads the parquet files via `hf_hub_download` into `data/hf_cache` (gitignored, fetched at run time), keeps `score == 1` qrels for `test` and `valid`; `corpus_version` = the Hugging Face revision.
+- `select_cosqa` (pure): nested eval/tune samples, pool = all relevant items + seeded distractors. With the real config this gives 5,000 pool items, 200 eval and 100 tune queries.
+- `describe_pool`: runs `describe_all` with the `describer` role's model.
+- `build_documents` (pure): one `Document` per pool item per namespace, same ids in the same order. `code-desc` embeds the description, `code-raw` embeds the code cut to 8,191 tokens (cl100k_base, counted in `embed_truncations`); both keep the full `code` in metadata. Metadata follows §5.1 plus `dataset_config_hash` (added to design §5.1). `title` = first non-empty code line (CosQA has no titles), `uri` = `cosqa:<id>`.
+- `fit_metadata`: a record over ~40 KB gets its `code` shortened, `truncated: true`, counted; the item stays.
+- `upsert_namespaces`: `create_collection(use_sparse=False)` → `check_compatible` → per namespace: clear, then `add_documents(ids=doc_id)`. Clearing first means a changed `pool_size` cannot leave stale items behind; re-ingest re-embeds (cents) but makes no description calls.
+- `ingest_cosqa(cfg, store, llm)`: runs everything and writes `data/ingest/cosqa_manifest.json` (surviving eval/tune queries with text and relevant ids, dropped queries, config hash) so Phase 4 scores exactly the queries whose answer is indexed. Phase 3 will add the report/CLI around it.
+
+## Smoke test (20 pool items, gpt-4o-mini, run with the real config)
+- 20/20 succeeded. Descriptions were accurate and 1-3 sentences.
+- First wording: 13 of 20 began "The code ...", ignoring the prompt; a shared prefix adds noise to the embeddings. **Tightened v1** (start with a verb or the thing described; never "The code/function ...") and cleared the 20 cached entries (the key carries only the version name). Second smoke: 20/20 succeeded, none start with "The code"; usage 3,455 in / 1,148 out tokens.
+- Cost projection for 5,000 items: ≈ 0.86M input + 0.29M output tokens ≈ **$0.30** at gpt-4o-mini prices.
+- Reading note: a few descriptions repeat the docstring or say "takes no input parameters". Fine for MVP; not tuned further.
+
+## Tests (no network; fakes for LLM, store, tokenizer and CosQA)
+- `tests/test_describe.py` (9): prompt, cache key parts, cache persistence, rerun makes zero calls, new version/model is a miss, retry backoff 1 s then 2 s, failure skipped and not cached, empty reply, concurrency cap.
+- `tests/test_cosqa.py` (23): sizes, nesting, relevant-in-pool, pool-size error, same ids in both namespaces, embedded text per namespace, §5.1 metadata, left-out item and dropped query, embed truncation (full code kept), metadata truncation (kept, flagged, counted), upsert order, incompatible index stops before any write, clearing a missing namespace, end-to-end with a rerun that makes no description calls, config hash changes with `pool_size`.
+- Command: `uv run pytest` → **398 passed, 0 failed**; `ruff check` and `ruff format --check` clean on `packages/code_doc_rag`.
+
+## Challenges and assumptions
+- LangChain's Pinecone store keeps the embedded text under `text`, which counts toward the 40 KB, so `fit_metadata` measures `text` too.
+- `tiktoken` and `huggingface_hub` are imported directly; both are already installed through `rag-core[openai]` and `datasets`, so no dependency was added.
+- Windows console: printing characters like `⏎` raised a cp1252 error in my smoke script; use `PYTHONIOENCODING=utf-8` for ad-hoc prints.
+- The smoke script loaded `.env` through `python-dotenv` (the same mechanism the app uses); I did not read or print any key.
+- `snapshot_date` is the ingest date (CosQA is a static dataset).
+
+## Not done yet (needs your go-ahead)
+1. Full pool run, ≈ 5,000 items, ≈ $0.30 (descriptions only; resumable from the cache).
+2. Live `ingest_cosqa`: create index `code-doc-rag` (serverless, cosine, 1536), embed ~10,000 documents (a few cents) and upsert both namespaces.
+3. Acceptance check after that: `code-desc` and `code-raw` contain the same ids; a second run makes zero description calls.
+
+## Stage / commit
+Not staged or committed. Draft message once the live run is done.

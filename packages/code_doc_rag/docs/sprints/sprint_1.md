@@ -50,27 +50,31 @@ Get both benchmark corpora ingested into one Pinecone index (`code-desc`, `code-
 
 ## Phase 2 — CosQA ingestion and descriptions (≈ 1 h 30 min)
 
-- [ ] `ingest/describe.py`: async description generation
+- [x] `ingest/describe.py`: async description generation
   - input is the code only (no queries, no examples from test)
   - prompt `v1`, 1–3 sentences
   - concurrency limit, retries with backoff, per-item failure is skipped and counted
   - cache JSONL keyed by `sha256(code + prompt_version + provider + model)`
-- [ ] Smoke-test on ~20 items and read the outputs before scaling up
-- [ ] **Start the full pool run in the background** (≈ 5,000 items) and continue with Phase 3 while it runs
-- [ ] `ingest/cosqa.py`: load CosQA (keep only `score == 1` as relevant), sample eval and tune queries, build the pool, apply the config hash
-- [ ] Create the index with `create_collection(..., use_sparse=False)` (cosine); run `check_compatible` before upserting
-- [ ] Build the namespaces (`Document` per item, upsert with `ids=doc_id`):
+- [x] Smoke-test on ~20 items and read the outputs before scaling up
+- [ ] **Start the full pool run in the background** (≈ 5,000 items) and continue with Phase 3 while it runs  
+  _Awaiting go-ahead (≈ $0.30 of gpt-4o-mini); smoke test done, prompt v1 tightened._
+- [x] `ingest/cosqa.py`: load CosQA (keep only `score == 1` as relevant), sample eval and tune queries, build the pool, apply the config hash
+- [ ] Create the index with `create_collection(..., use_sparse=False)` (cosine); run `check_compatible` before upserting  
+  _Implemented and unit-tested with a fake store (`upsert_namespaces`); not yet run against Pinecone (index `code-doc-rag`)._
+- [ ] Build the namespaces (`Document` per item, upsert with `ids=doc_id`):  
+  _Implemented and unit-tested (`build_documents`, `upsert_namespaces`); the live upsert waits for the description run._
   - `code-desc`: `page_content` = description; the full code in the `code` metadata field
   - `code-raw`: `page_content` = code (truncate for embedding to the input limit, count truncations); the full code in `code`
   - a payload over Pinecone's metadata limit is truncated, flagged `truncated: true` and counted (§5.1); the item is kept
   - an item whose description failed is left out of **both** namespaces
-- [ ] Vector metadata as in §5.1 (`doc_id`, `source`, `corpus`, `corpus_version`, `snapshot_date`, `embedding_model`, `title`, `uri`, `truncated`, payload fields)
+- [x] Vector metadata as in §5.1 (`doc_id`, `source`, `corpus`, `corpus_version`, `snapshot_date`, `embedding_model`, `title`, `uri`, `truncated`, payload fields)
 
 ## Phase 3 — FreshStack ingestion (≈ 1 h)
 
 - [ ] `ingest/freshstack.py`: docs-only filter; drop queries with no relevant docs chunk left; sample eval and tune queries
 - [ ] Print the chunk count and estimated embedding tokens **before** embedding (cost check)
 - [ ] Embed and upsert into the `docs` namespace (`page_content` = chunk; chunk text also stored as `chunk_text` metadata); record `corpus_version` and `snapshot_date`
+- [ ] Namespace-level skip (idempotent re-ingest): before clearing a namespace, skip it if its stored `dataset_config_hash` equals the current one and it already holds every expected id; `--force` clears and rebuilds anyway. Applies to `code-desc`, `code-raw` and `docs`; the report says which namespaces were skipped. Unit-tested with a fake store (skip on match, rebuild on hash mismatch, on a missing id, and with `--force`). This replaces the unconditional clear in `upsert_namespaces` (Phase 2).
 - [ ] `code-doc-rag ingest` CLI command; write the ingestion report (§5.4): counts, truncations (embedding input and metadata size), dropped queries, description cost, namespace hashes, dataset config hash
 
 ## Phase 4 — Retrieval eval (≈ 30 min)

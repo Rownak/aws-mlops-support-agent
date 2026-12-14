@@ -162,7 +162,7 @@ The index must be created with `create_collection(..., use_sparse=False)`. The d
 
 **Vector ID and retrieval:** the vector ID is `doc_id` (unique within a namespace). The retriever is built with `PineconeRetriever(id_key="doc_id")` so `SearchResult.doc_id` is the corpus ID used by the qrels.
 
-**Vector metadata:** `doc_id`, `source` (`code` | `docs`), `corpus`, `corpus_version`, `snapshot_date`, `title`, `uri`, `embedding_model`, `truncated`, plus the payload fields. LangChain's Pinecone store keeps the embedded `page_content` under the key `text`, so that key is reserved; the docs chunk is stored as `chunk_text` in metadata.
+**Vector metadata:** `doc_id`, `source` (`code` | `docs`), `corpus`, `corpus_version`, `snapshot_date`, `title`, `uri`, `embedding_model`, `truncated`, `dataset_config_hash` (§9.2 rule 5), plus the payload fields. LangChain's Pinecone store keeps the embedded `page_content` under the key `text`, so that key is reserved; the docs chunk is stored as `chunk_text` in metadata.
 
 Mapping to `Evidence` (§7):
 
@@ -340,7 +340,7 @@ embedding:
   metric: cosine
 vector_store:
   provider: pinecone
-  index: coding-assistant
+  index: code-doc-rag
 code_active: code_desc              # which code corpus search_code uses; eval retrieval runs both
 corpora:
   code_desc:

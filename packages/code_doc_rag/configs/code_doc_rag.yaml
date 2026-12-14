@@ -28,7 +28,7 @@ embedding:
   metric: cosine
 vector_store:
   provider: pinecone
-  index: coding-assistant
+  index: code-doc-rag
 code_active: code_desc # which code corpus search_code uses; eval retrieval runs both
 corpora:
   code_desc:
