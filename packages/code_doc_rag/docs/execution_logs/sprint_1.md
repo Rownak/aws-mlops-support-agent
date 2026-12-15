@@ -160,3 +160,67 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 
 ## Stage / commit
 Not staged or committed. Draft message once the live run is done.
+
+---
+
+# Phase 3 — FreshStack ingestion, `ingest` CLI and report (2026-12-13)
+
+**Status: code and tests done; the live run (`code-doc-rag ingest`) is waiting for you to start it.** The Phase 2 description run has finished (see below).
+
+## Decisions (asked and confirmed)
+- FreshStack docs rule accepted: `.md`, `.mdx`, `.rst`, `.ipynb`, at least 20 characters, no `.txt`.
+- Cost check **prints and continues**; an optional `--max-embed-tokens N` aborts instead if the estimate is above N.
+- The CLI **fails early with one clear line** (exit code 2) for a missing key or a wrong index dimension/metric, before any description or embedding spend.
+- Namespace-level skip (idempotent re-ingest) added to this phase.
+
+## What was added
+- `ingest/namespaces.py` (shared by both corpora): `namespace_is_current` fetches every expected id in batches of 100 and checks each carries the current `dataset_config_hash`; `fill_namespace` skips a current namespace, otherwise clears and upserts; `--force` always rebuilds. `namespace_hash` (sha256 over sorted ids + text hashes) feeds the report. This replaces the unconditional clear from Phase 2; `upsert_namespaces` now returns a `NamespaceOutcome` per namespace.
+- `ingest/freshstack.py`:
+  - `load_freshstack` (parquet via `hf_hub_download` into `data/hf_cache`); a query's relevant set is the union over its nuggets; the query text is `title + body`.
+  - `select_docs`: docs-only filter, drops queries with no relevant docs chunk, eval from the head and tune from the tail of one seeded permutation (disjoint, nested); optional `max_corpus_chunks` cap keeps every relevant chunk.
+  - `build_docs_documents`: `page_content` = chunk (cut to 8,191 tokens if needed, counted), `chunk_text` / `title` (file name) / `uri` (GitHub URL) metadata plus the §5.1 fields; an over-limit record gets `chunk_text` shortened, `truncated: true`, counted.
+  - `ingest_freshstack`: prints the cost line, enforces `--max-embed-tokens`, checks the index, fills the `docs` namespace, writes `data/ingest/freshstack_manifest.json`.
+  - `snapshot_date` is `2024-10` (the dataset is a fixed October-2024 snapshot).
+- `ingest/report.py`: `ingestion_report.json` and `.md` in `data/ingest/` with counts, both truncation kinds, dropped queries, description cost (this run's calls only; a cached rerun shows 0), namespace statuses and hashes, dataset config hash, role-to-model mapping. A section the run did not produce (`--only`) is carried over from the previous report.
+- `cli.py`: `code-doc-rag ingest [--only code|docs] [--force] [--max-embed-tokens N] [--config PATH] [--cache-dir D] [--out-dir D]`. Loads `.env` with `python-dotenv`, checks the two keys by name (never printing a value), builds the clients, checks the index, runs the corpora, writes the report.
+- `cosqa.py` small changes: `fit_metadata(..., shrink_field=)`, public `Tokenizer`, `ingest_cosqa(force=)`, result carries `namespaces`.
+
+## Real-data dry run (no API calls)
+- 13,564 docs chunks, 100 eval + 50 tune queries, **17 queries dropped**.
+- **Correction to the Phase 0 log:** it said 13,631 chunks; that number was counted without the 20-character rule. With it, 13,631 − 67 = 13,564.
+- **Embedding estimate: about 17.5M tokens, ≈ $0.35** (the Phase 0 estimate of 14M was a rough guess; code and notebook text tokenizes heavier).
+- 0 chunks exceed the embedding limit; **4 chunks** have `chunk_text` metadata shortened (`truncated: true`).
+
+## Tests (no network)
+- `test_freshstack.py` (11): docs rule, label union, dropped queries, head/tail disjoint and nested, too many queries, corpus cap, metadata fields, cost estimate, embedding and metadata truncation, cost line printed before any embedding, limit aborts before touching Pinecone, skip when current and rebuild with `--force`.
+- `test_cosqa.py` (upsert section rewritten): skip when current, rebuild on stale hash or one missing id (per namespace), `--force`.
+- `test_report_cli.py` (7): report fields, cost for known models only, partial-run carry-over, preflight names the variable but never a value, `main` exits 2, parser flags, `run_ingest` checks the index before any ingest and honours `--only`.
+- Command: `uv run pytest` → **419 passed, 0 failed**; `ruff check` and `ruff format --check` clean on `packages/code_doc_rag`.
+
+## Commands
+```bash
+# everything (descriptions are cache hits once the background run has finished)
+uv run --no-sync code-doc-rag ingest
+# one corpus, or force a rebuild
+uv run --no-sync code-doc-rag ingest --only docs
+uv run --no-sync code-doc-rag ingest --force
+```
+Needs `OPENAI_API_KEY` and `PINECONE_API_KEY` in `.env`; the index name comes from the YAML (`code-doc-rag`), not from `PINECONE_INDEX_NAME`.
+
+## Not done yet
+- The live ingest: creates the index, embeds about 10,000 CosQA documents and about 13,564 docs chunks (≈ $0.35), writes the first report. Needs the description run to finish first, otherwise the CLI would start its own description calls for the remaining items.
+- Acceptance checks that need it: same ids in `code-desc` and `code-raw`; a second `ingest` run skips all three namespaces and makes no description calls.
+
+## Full description run (finished)
+- 5,000 of 5,000 pool items described, **0 failed**; 4,956 API calls + 44 cache hits (the 20 smoke items and repeated identical code); 926,685 input / 289,046 output tokens, about **$0.31** at gpt-4o-mini prices. Cache: `data/cache/descriptions.jsonl` (4,976 records; identical code strings share a key).
+- Because nothing failed, no item is left out of either namespace and no query is dropped on the code side.
+- Noise: the run printed many `LangSmithRateLimitError ... Monthly unique traces usage limit exceeded` lines. LangSmith tracing is enabled in your environment and the account is over its monthly quota; it only affects trace uploads, not the descriptions. Setting `LANGSMITH_TRACING=false` for ingest runs silences it.
+
+## Live ingest (finished)
+- Command: `LANGSMITH_TRACING=false uv run --no-sync code-doc-rag ingest`. Report: `data/ingest/ingestion_report.md`.
+- Index `code-doc-rag` created and checked with `check_compatible`.
+- CosQA: 5,000 of 5,000 indexed, 0 dropped, 0 description calls (all cache hits). `code-desc` and `code-raw` each rebuilt with 5,000 docs.
+- FreshStack docs: 13,564 chunks indexed; 100 eval and 50 tune queries, 17 dropped (no docs chunk). `docs` rebuilt with 13,564 docs. About 17.5M embedding tokens (≈ $0.35 est.).
+- Truncations: 0 embedding inputs; metadata 4 in `docs`, 0 in code namespaces.
+- Not yet checked: that `code-desc` and `code-raw` hold identical ids, and that a second run skips all namespaces with no description calls.
+- Second run (`LANGSMITH_TRACING=false uv run --no-sync code-doc-rag ingest`): all three namespaces (`code-desc`, `code-raw`, `docs`) reported **skipped** with unchanged hashes; 0 description calls (5,000 cache hits); no re-embedding. Report: `data/ingest/ingestion_report.md`.

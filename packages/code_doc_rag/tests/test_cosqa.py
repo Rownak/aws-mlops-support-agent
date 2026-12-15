@@ -211,9 +211,24 @@ def test_oversize_items_are_kept_flagged_and_counted(tmp_path, monkeypatch):
 # --- upsert -----------------------------------------------------------------------
 
 
+class FakeIndex:
+    """Stands in for the Pinecone index: `stored` maps namespace -> {id: hash}."""
+
+    def __init__(self, stored):
+        self.stored = stored
+
+    def fetch(self, ids, namespace):
+        ns = self.stored.get(namespace, {})
+        vectors = {
+            i: SimpleNamespace(metadata={"dataset_config_hash": ns[i]}) for i in ids if i in ns
+        }
+        return SimpleNamespace(vectors=vectors)
+
+
 class FakeVectorStore:
-    def __init__(self, log, namespace, delete_error=None):
+    def __init__(self, log, namespace, stored, delete_error=None):
         self.log, self.namespace, self.delete_error = log, namespace, delete_error
+        self.index = FakeIndex(stored)
 
     def delete(self, **kw):
         self.log.append(("delete", self.namespace, kw))
@@ -225,9 +240,10 @@ class FakeVectorStore:
 
 
 class FakeStore:
-    def __init__(self, compat_error=None, delete_error=None):
+    def __init__(self, compat_error=None, delete_error=None, stored=None):
         self.log: list = []
         self.compat_error, self.delete_error = compat_error, delete_error
+        self.stored = stored or {}
         self.collection = None
 
     def set_collection(self, name):
@@ -242,13 +258,13 @@ class FakeStore:
             raise self.compat_error
 
     def get_store(self, namespace=None):
-        return FakeVectorStore(self.log, namespace, self.delete_error)
+        return FakeVectorStore(self.log, namespace, self.stored, self.delete_error)
 
 
 def test_upsert_creates_cosine_index_checks_then_clears_and_adds_both_namespaces(tmp_path):
     _, cfg, _, built = build(tmp_path)
     store = FakeStore()
-    upsert_namespaces(store, cfg, built)
+    outcomes = upsert_namespaces(store, cfg, built, "abc")
     assert store.log[0] == ("create", {"use_sparse": False})
     assert store.log[1] == ("check", "text-embedding-3-small", "cosine")
     kinds = [(e[0], e[1]) for e in store.log[2:]]
@@ -260,27 +276,59 @@ def test_upsert_creates_cosine_index_checks_then_clears_and_adds_both_namespaces
     ]
     adds = [e for e in store.log if e[0] == "add"]
     assert adds[0][3] == adds[1][3] == built.ids  # identical ids, upserted with ids=doc_id
+    assert [(o.namespace, o.status, o.count) for o in outcomes] == [
+        ("code-desc", "rebuilt", 15),
+        ("code-raw", "rebuilt", 15),
+    ]
+
+
+def test_current_namespaces_are_skipped_without_embedding_and_force_rebuilds(tmp_path):
+    _, cfg, _, built = build(tmp_path)
+    current = {ns: dict.fromkeys(built.ids, "abc") for ns in ("code-desc", "code-raw")}
+    store = FakeStore(stored=current)
+    outcomes = upsert_namespaces(store, cfg, built, "abc")
+    assert [o.status for o in outcomes] == ["skipped", "skipped"]
+    assert not [e for e in store.log if e[0] in ("add", "delete")]  # no embedding, no clearing
+
+    forced = FakeStore(stored=current)
+    assert [o.status for o in upsert_namespaces(forced, cfg, built, "abc", force=True)] == [
+        "rebuilt",
+        "rebuilt",
+    ]
+
+
+def test_stale_hash_or_missing_id_rebuilds_only_that_namespace(tmp_path):
+    _, cfg, _, built = build(tmp_path)
+    stored = {
+        "code-desc": dict.fromkeys(built.ids, "OLD"),  # built from another config
+        "code-raw": dict.fromkeys(built.ids[:-1], "abc"),  # one id missing (interrupted run)
+    }
+    outcomes = upsert_namespaces(FakeStore(stored=stored), cfg, built, "abc")
+    assert [o.status for o in outcomes] == ["rebuilt", "rebuilt"]
+    stored["code-raw"] = dict.fromkeys(built.ids, "abc")
+    mixed = upsert_namespaces(FakeStore(stored=stored), cfg, built, "abc")
+    assert [o.status for o in mixed] == ["rebuilt", "skipped"]
 
 
 def test_incompatible_index_stops_before_any_write(tmp_path):
     _, cfg, _, built = build(tmp_path)
     store = FakeStore(compat_error=ValueError("dimension 3072"))
     with pytest.raises(ValueError, match="dimension"):
-        upsert_namespaces(store, cfg, built)
+        upsert_namespaces(store, cfg, built, "abc")
     assert all(e[0] in ("create", "check") for e in store.log)
 
 
 def test_clearing_a_namespace_that_does_not_exist_yet_is_fine(tmp_path):
     _, cfg, _, built = build(tmp_path)
     store = FakeStore(delete_error=RuntimeError("Namespace not found"))
-    upsert_namespaces(store, cfg, built)
+    upsert_namespaces(store, cfg, built, "abc")
     assert sum(e[0] == "add" for e in store.log) == 2
 
 
 def test_other_delete_errors_are_not_swallowed(tmp_path):
     _, cfg, _, built = build(tmp_path)
     with pytest.raises(RuntimeError, match="boom"):
-        upsert_namespaces(FakeStore(delete_error=RuntimeError("boom")), cfg, built)
+        upsert_namespaces(FakeStore(delete_error=RuntimeError("boom")), cfg, built, "abc")
 
 
 # --- end to end -------------------------------------------------------------------
@@ -298,7 +346,7 @@ class FakeLLM:
 def test_ingest_end_to_end_and_rerun_makes_no_new_description_calls(tmp_path, monkeypatch):
     data, cfg = make_data(), make_cfg(tmp_path)
     monkeypatch.setattr(cosqa, "load_cosqa", lambda cache_dir: data)
-    monkeypatch.setattr(cosqa, "_Tokenizer", CharTokenizer)
+    monkeypatch.setattr(cosqa, "Tokenizer", CharTokenizer)
     manifest = tmp_path / "manifest.json"
 
     llm, store = FakeLLM(), FakeStore()

@@ -30,6 +30,7 @@ from code_doc_rag.ingest.common import (
     sample_queries,
 )
 from code_doc_rag.ingest.describe import DescribeResult, DescriptionCache, describe_all
+from code_doc_rag.ingest.namespaces import NamespaceOutcome, fill_namespace
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +173,7 @@ def describe_pool(
 # --- documents (pure) -------------------------------------------------------------
 
 
-class _Tokenizer:
+class Tokenizer:
     """cl100k_base (the encoding of text-embedding-3-*), loaded on first use."""
 
     def __init__(self) -> None:
@@ -216,33 +217,34 @@ def _record_size(metadata: Mapping[str, Any], text: str) -> int:
 
 
 def fit_metadata(
-    metadata: dict[str, Any], text: str, limit: int | None = None
+    metadata: dict[str, Any], text: str, limit: int | None = None, shrink_field: str = "code"
 ) -> tuple[dict[str, Any], bool]:
-    """Shrink the `code` field until the record fits Pinecone's metadata limit (§5.1).
+    """Shrink one big field (default `code`) until the record fits Pinecone's metadata limit (§5.1).
 
     Args:
-        metadata: Vector metadata, including a `code` string.
+        metadata: Vector metadata, including a string under `shrink_field`.
         text: The embedded text, which Pinecone stores under the reserved key `text`.
         limit: Maximum record size in bytes (default `METADATA_LIMIT_BYTES`).
+        shrink_field: The metadata key that is shortened (`code`, or `chunk_text` for docs).
 
     Returns:
-        ``(metadata, truncated)``. When truncated, the copy has a shorter `code` and
+        ``(metadata, truncated)``. When truncated, the copy has a shorter field and
         ``truncated: True``; the item is kept so its qrels stay valid.
 
     Raises:
-        ValueError: If the record is too big even with an empty `code`.
+        ValueError: If the record is too big even with that field empty.
     """
     limit = METADATA_LIMIT_BYTES if limit is None else limit
     if _record_size(metadata, text) <= limit:
         return metadata, False
     meta = {**metadata, "truncated": True}
-    code = meta["code"].encode("utf-8")
+    code = meta[shrink_field].encode("utf-8")
     while _record_size(meta, text) > limit:
         if not code:
-            raise ValueError("record exceeds the metadata limit even without code")
+            raise ValueError(f"record exceeds the metadata limit even without {shrink_field}")
         over = _record_size(meta, text) - limit
         code = code[: max(0, len(code) - over - 64)]  # 64 B margin for JSON escapes
-        meta["code"] = code.decode("utf-8", errors="ignore")
+        meta[shrink_field] = code.decode("utf-8", errors="ignore")
     return meta, True
 
 
@@ -298,7 +300,7 @@ def build_documents(
         `BuiltDocuments`. Queries whose relevant item has no description are dropped, since
         they could never be answered.
     """
-    tokenizer = tokenizer or _Tokenizer()
+    tokenizer = tokenizer or Tokenizer()
     desc_cfg, raw_cfg = cfg.corpora["code_desc"], cfg.corpora["code_raw"]
     ids = [cid for cid in selection.pool if cid in descriptions]
     left_out = [cid for cid in selection.pool if cid not in descriptions]
@@ -349,37 +351,37 @@ def build_documents(
 # --- upsert -----------------------------------------------------------------------
 
 
-def upsert_namespaces(store: Any, cfg: Config, built: BuiltDocuments) -> None:
-    """Create/validate the index, then replace both namespaces with `built`.
+def upsert_namespaces(
+    store: Any, cfg: Config, built: BuiltDocuments, config_hash: str, *, force: bool = False
+) -> list[NamespaceOutcome]:
+    """Create/validate the index, then make both namespaces hold `built` (skipping current ones).
 
     Args:
         store: A `rag_core` `PineconeStore` already pointed at the configured index name.
         cfg: Validated config (namespaces, embedding model, metric).
         built: Output of `build_documents`.
+        config_hash: Current dataset config hash; a namespace stored under another hash is rebuilt.
+        force: Rebuild both namespaces even if they look current.
+
+    Returns:
+        One `NamespaceOutcome` per namespace (``skipped`` or ``rebuilt``).
 
     Side effects:
-        Creates the index if absent (cosine, `use_sparse=False`). Each namespace is emptied
+        Creates the index if absent (cosine, `use_sparse=False`). A rebuilt namespace is emptied
         first, so a changed `pool_size` cannot leave old items behind, then upserted with
-        ``ids=doc_id`` (idempotent). Embeds every document through the OpenAI API.
+        ``ids=doc_id`` (idempotent). Embeds the documents of rebuilt namespaces via OpenAI.
 
     Raises:
         ValueError: From `check_compatible` if the index dimension or metric is wrong.
     """
     store.create_collection(use_sparse=False)
     store.check_compatible(cfg.embedding.model, cfg.embedding.metric)
+    outcomes = []
     for corpus_key, docs in (("code_desc", built.code_desc), ("code_raw", built.code_raw)):
-        vector_store = store.get_store(namespace=cfg.corpora[corpus_key].namespace)
-        _clear_namespace(vector_store)
-        vector_store.add_documents(docs, ids=built.ids)
-
-
-def _clear_namespace(vector_store: Any) -> None:
-    """Delete everything in the store's namespace; a namespace that doesn't exist yet is fine."""
-    try:
-        vector_store.delete(delete_all=True)
-    except Exception as e:  # noqa: BLE001 - Pinecone raises a 404 for a never-used namespace
-        if "not found" not in str(e).lower() and "404" not in str(e):
-            raise
+        namespace = cfg.corpora[corpus_key].namespace
+        vector_store = store.get_store(namespace=namespace)
+        outcomes.append(fill_namespace(vector_store, namespace, docs, config_hash, force=force))
+    return outcomes
 
 
 # --- orchestration ----------------------------------------------------------------
@@ -400,6 +402,7 @@ class CosqaIngestResult:
     description_cache_hits: int
     description_input_tokens: int
     description_output_tokens: int
+    namespaces: list[NamespaceOutcome]
     manifest_path: str = ""
 
 
@@ -410,6 +413,7 @@ def ingest_cosqa(
     *,
     cache_dir: str | Path = "data/hf_cache",
     manifest_path: str | Path = "data/ingest/cosqa_manifest.json",
+    force: bool = False,
     today: Callable[[], str] = lambda: date.today().isoformat(),
 ) -> CosqaIngestResult:
     """Run the whole CosQA ingestion for `cfg`.
@@ -419,6 +423,7 @@ def ingest_cosqa(
         store: `rag_core` `PineconeStore` for the configured index.
         llm: Chat model for the `describer` role.
         cache_dir: Hugging Face cache folder.
+        force: Rebuild both namespaces even if they already hold this run's documents.
         manifest_path: Where the final query lists and qrels are written, so `eval retrieval`
             scores exactly the queries whose relevant item is indexed.
         today: Date source (injected for tests).
@@ -444,7 +449,7 @@ def ingest_cosqa(
         config_hash=config_hash,
     )
     store.set_collection(cfg.vector_store.index)
-    upsert_namespaces(store, cfg, built)
+    outcomes = upsert_namespaces(store, cfg, built, config_hash, force=force)
     _write_manifest(manifest_path, data, selection, built, config_hash)
     return CosqaIngestResult(
         config_hash=config_hash,
@@ -458,6 +463,7 @@ def ingest_cosqa(
         description_cache_hits=described.cache_hits,
         description_input_tokens=described.input_tokens,
         description_output_tokens=described.output_tokens,
+        namespaces=outcomes,
         manifest_path=str(manifest_path),
     )
 
