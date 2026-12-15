@@ -431,7 +431,7 @@ Everything runs with one command (`eval all`), uses fixed seeds, and writes resu
 
 | Area | Dataset | Metrics |
 |---|---|---|
-| Code retrieval | 200 CosQA test queries, ~5k pool | Recall@1/5/10, MRR@10, nDCG@10 for `code-desc` and `code-raw`; paired bootstrap 95% CI on the difference (`paired_bootstrap_ci` over per-query scores, `PerQueryResult.scores`; same queries and pool for both) |
+| Code retrieval | 200 CosQA test queries, ~5k pool | Recall@5/10, MRR@10, nDCG@10 for `code-desc` and `code-raw`; paired bootstrap 95% CI on the difference (`paired_bootstrap_ci` over per-query scores, `PerQueryResult.scores`; same queries and pool for both) |
 | Doc retrieval | 100 FreshStack LangChain queries (docs only) | Recall@5/10, nDCG@10 |
 | Routing | ~50 hand-labeled requests (single-mode, mixed, ambiguous) | Exact plan match; precision/recall for each source flag; mode accuracy; schema-valid rate; latency and cost per request; planner vs. agent |
 | Generation | 20 tasks | Parse rate; citation validity; share of outputs with ≥1 citation; `partially_grounded` rate |

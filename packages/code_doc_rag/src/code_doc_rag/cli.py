@@ -1,4 +1,4 @@
-"""Command-line entry point: ``code-doc-rag ingest`` (design §5, sprint 1 phase 3).
+"""Command-line entry point: ``code-doc-rag ingest`` and ``eval retrieval`` (design §5, §11).
 
 Exit codes: 0 success, 2 for a configuration or environment problem (missing key, wrong index
 dimension/metric, estimate over the cost limit). Those are reported as one line, before any
@@ -16,6 +16,7 @@ from code_doc_rag.config import Config, load_config
 
 DEFAULT_CONFIG = "packages/code_doc_rag/configs/code_doc_rag.yaml"
 DEFAULT_OUT_DIR = "data/ingest"
+DEFAULT_RESULTS_DIR = "packages/code_doc_rag/eval/results"  # gitignored
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,6 +37,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ing.add_argument("--cache-dir", default="data/hf_cache", help="Hugging Face cache folder.")
     ing.add_argument("--out-dir", default=DEFAULT_OUT_DIR, help="Manifests and report folder.")
+    ev = sub.add_parser("eval", help="Run an evaluation.")
+    ev_sub = ev.add_subparsers(dest="eval_command", required=True)
+    ret = ev_sub.add_parser("retrieval", help="Code (desc vs. raw) and docs retrieval metrics.")
+    ret.add_argument("--config", default=DEFAULT_CONFIG, help="Path to code_doc_rag.yaml.")
+    ret.add_argument("--cache-dir", default="data/hf_cache", help="Hugging Face cache folder.")
+    ret.add_argument("--out-dir", default=DEFAULT_RESULTS_DIR, help="Results parent folder.")
+    cmp = ev_sub.add_parser(
+        "compare", help="Check two results.json files agree within a tolerance."
+    )
+    cmp.add_argument("first")
+    cmp.add_argument("second")
+    cmp.add_argument(
+        "--tolerance", type=float, default=0.02, help="Max absolute change per number."
+    )
     return parser
 
 
@@ -57,12 +72,22 @@ def make_clients(cfg: Config) -> tuple[Any, Any]:
     Returns:
         ``(llm, store)``; the store's index name is already set.
     """
-    from rag_core.embeddings.factory import get_embedding
     from rag_core.llm.factory import get_llm
-    from rag_core.vectorstores.pinecone_store import PineconeStore
 
     role = cfg.resolve_llm("describer")
     llm = get_llm(role.factory_config(), **role.factory_kwargs())
+    return llm, make_store(cfg)
+
+
+def make_store(cfg: Config) -> Any:
+    """Build the Pinecone store (embedding model + index name) without any chat model.
+
+    Returns:
+        A `PineconeStore` whose index name is already set. Used by `eval`, which needs no LLM.
+    """
+    from rag_core.embeddings.factory import get_embedding
+    from rag_core.vectorstores.pinecone_store import PineconeStore
+
     embedding = get_embedding(
         {
             "provider": cfg.embedding.provider,
@@ -72,7 +97,7 @@ def make_clients(cfg: Config) -> tuple[Any, Any]:
     )
     store = PineconeStore({"api_key": os.environ["PINECONE_API_KEY"]}, embedding)
     store.set_collection(cfg.vector_store.index)
-    return llm, store
+    return store
 
 
 def run_ingest(args: argparse.Namespace, cfg: Config, llm: Any, store: Any) -> None:
@@ -119,17 +144,55 @@ def run_ingest(args: argparse.Namespace, cfg: Config, llm: Any, store: Any) -> N
     print(f"Report: {md_path} (and {json_path.name})")
 
 
+def run_eval_retrieval(args: argparse.Namespace, cfg: Config, store: Any) -> None:
+    """Check the index, run the retrieval eval and print where the results went.
+
+    Raises:
+        ValueError: From `check_compatible` or a stale namespace.
+    """
+    from code_doc_rag.eval_retrieval import run_retrieval
+
+    store.check_compatible(cfg.embedding.model, cfg.embedding.metric)
+    folder = run_retrieval(cfg, store, cache_dir=args.cache_dir, out_dir=args.out_dir)
+    print(f"Results: {folder / 'results.md'} (and results.json)")
+
+
+def run_eval_compare(args: argparse.Namespace) -> int:
+    """Compare two ``results.json`` files; needs no config, keys or network.
+
+    Returns:
+        Exit code: 0 if every number agrees within the tolerance, 1 otherwise.
+    """
+    import json
+
+    from code_doc_rag.eval_retrieval import compare_results
+
+    first, second = (
+        json.loads(Path(p).read_text(encoding="utf-8")) for p in (args.first, args.second)
+    )
+    bad = compare_results(first, second, args.tolerance)
+    for line in bad:
+        print(line)
+    print(f"{'DIFFER' if bad else 'OK'}: {len(bad)} number(s) beyond +/-{args.tolerance}")
+    return 1 if bad else 0
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Entry point for the ``code-doc-rag`` script."""
     args = build_parser().parse_args(argv)
+    if args.command == "eval" and args.eval_command == "compare":
+        raise SystemExit(run_eval_compare(args))
     from dotenv import find_dotenv, load_dotenv
 
     load_dotenv(find_dotenv(usecwd=True))
     try:
         cfg = load_config(args.config)
         preflight(cfg, dict(os.environ))
-        llm, store = make_clients(cfg)
-        run_ingest(args, cfg, llm, store)
+        if args.command == "ingest":
+            llm, store = make_clients(cfg)
+            run_ingest(args, cfg, llm, store)
+        elif args.eval_command == "retrieval":
+            run_eval_retrieval(args, cfg, make_store(cfg))
     except (RuntimeError, ValueError, FileNotFoundError) as e:
         print(f"error: {e}", file=sys.stderr)
         raise SystemExit(2) from e

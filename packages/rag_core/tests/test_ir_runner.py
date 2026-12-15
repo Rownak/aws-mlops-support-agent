@@ -120,3 +120,18 @@ def test_per_query_scores_default_is_empty():
     assert pq.scores == {}
     other = PerQueryResult(query_id="q2", ndcg_at_10=0.5, latency_ms=1, retrieved=[])
     assert other.scores is not pq.scores  # no shared mutable default
+
+
+def test_recall_at_5_only_counts_the_top_five():
+    result = run_evaluation(
+        retriever=_FakeRetriever(["x1", "x2", "x3", "x4", "x5", "d1", "d3"]),
+        queries=QUERIES,
+        qrels=QRELS,
+        experiment="fake",
+        config={},
+        dataset="toy",
+        metrics=["recall@5", "recall@10"],
+    )
+
+    # Both relevant docs sit at ranks 6 and 7: missed at 5, found at 10.
+    assert result.metrics == {"recall@5": 0.0, "recall@10": 1.0}

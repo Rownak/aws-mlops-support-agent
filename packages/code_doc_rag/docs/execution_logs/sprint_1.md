@@ -224,3 +224,12 @@ Needs `OPENAI_API_KEY` and `PINECONE_API_KEY` in `.env`; the index name comes fr
 - Truncations: 0 embedding inputs; metadata 4 in `docs`, 0 in code namespaces.
 - Not yet checked: that `code-desc` and `code-raw` hold identical ids, and that a second run skips all namespaces with no description calls.
 - Second run (`LANGSMITH_TRACING=false uv run --no-sync code-doc-rag ingest`): all three namespaces (`code-desc`, `code-raw`, `docs`) reported **skipped** with unchanged hashes; 0 description calls (5,000 cache hits); no re-embedding. Report: `data/ingest/ingestion_report.md`.
+
+## Phase 4 — Retrieval eval
+- **Done:** `recall@5` added to `rag_core` metric registry (+ test); `src/code_doc_rag/eval_retrieval.py` (logic), `eval/run_retrieval.py` (thin wrapper), CLI `code-doc-rag eval retrieval`; refactored `cli.make_store` out of `make_clients` so eval needs no chat model.
+- **How:** per namespace `PineconeRetriever(id_key="doc_id")` + `run_evaluation`; queries/qrels rebuilt from the cached datasets with the config seed; paired bootstrap 95% CI on `code-desc − code-raw` per metric; stale-hash/missing-id guard runs before any search; results in `packages/code_doc_rag/eval/results/<timestamp>/{results.json,results.md}` (n_queries, pool_size, seed, role models, note on reduced pools).
+- **Tests:** `uv run --no-sync pytest` → 426 passed; ruff clean. New: `tests/test_eval_retrieval.py` (6).
+- **Run:** `LANGSMITH_TRACING=false uv run --no-sync code-doc-rag eval retrieval`
+- **Results (200 CosQA queries, pool 5,000):** code-desc vs code-raw nDCG@10 0.470 vs 0.506, diff −0.036 CI [−0.081, +0.010]; MRR@10 0.386 vs 0.429; Recall@5 0.605 vs 0.645; Recall@10 0.740 vs 0.745. All CIs contain 0 → a tie at this sample size. Docs (100 FreshStack queries, 13,564 chunks): Recall@5 0.133, Recall@10 0.200, nDCG@10 0.180.
+- **Reproducibility:** OpenAI query embeddings differ ~1e-4 per call, flipping near-tied ranks. Rounding failed (boundary effects), so results are now unrounded (tables show 3 decimals) and the criterion is "two runs differ by ≤ 0.02 per number". Check: `uv run --no-sync code-doc-rag eval compare <results_a.json> <results_b.json> [--tolerance 0.02]` (exit 1 if violated; no keys needed). Live check: 0 numbers beyond ±0.02. Tests: 428 passed.
+- **Assumption:** an eval relevant id missing from a namespace is treated as stale (error), so queries dropped at ingest for failed descriptions would need handling; none failed.

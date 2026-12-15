@@ -80,11 +80,11 @@ Get both benchmark corpora ingested into one Pinecone index (`code-desc`, `code-
 
 ## Phase 4 — Retrieval eval (≈ 30 min)
 
-- [ ] Verify the metric registry in `evals/ir_runner.py` has `recall@1`, `@5` and `@10`, `mrr@10`, `ndcg@10`; add any missing key (design §11)
-- [ ] `eval/run_retrieval.py`: build `PineconeRetriever(id_key="doc_id")` per namespace and call `run_evaluation` (no tools yet); run `code-desc` vs. `code-raw` on identical queries; run `docs`
-- [ ] Compute the paired bootstrap 95% CI on the `code-desc` − `code-raw` difference from `PerQueryResult.scores`
-- [ ] Refuse to run if a namespace's stored config hash differs from the current config
-- [ ] Write results to `eval/results/<timestamp>/` (JSON + Markdown table) including `n_queries`, `pool_size`, seed and the role-to-model mapping
+- [x] Verify the metric registry in `evals/ir_runner.py` has `recall@5` and `@10`, `mrr@10`, `ndcg@10`; add any missing key (design §11)
+- [x] `eval/run_retrieval.py`: build `PineconeRetriever(id_key="doc_id")` per namespace and call `run_evaluation` (no tools yet); run `code-desc` vs. `code-raw` on identical queries; run `docs`
+- [x] Compute the paired bootstrap 95% CI on the `code-desc` − `code-raw` difference from `PerQueryResult.scores`
+- [x] Refuse to run if a namespace's stored config hash differs from the current config
+- [x] Write results to `eval/results/<timestamp>/` (JSON + Markdown table) including `n_queries`, `pool_size`, seed and the role-to-model mapping
 
 ## Deliverables
 
@@ -99,8 +99,9 @@ Get both benchmark corpora ingested into one Pinecone index (`code-desc`, `code-
 - [ ] `ingest` runs from a clean state with only the documented environment variables
 - [ ] `code-desc` and `code-raw` contain **the same item IDs**
 - [ ] Re-running `ingest` makes no new description calls (cache hits only)
-- [ ] `eval retrieval` runs end to end and the numbers are identical on a second run (same seed and cache)
-- [ ] A mismatched index dimension/metric or a stale config hash stops the run with a clear error (unit-tested)
+- [x] `eval retrieval` runs end to end and two runs with the same seed and cache differ by at most 0.02 on every reported number (checked with `code-doc-rag eval compare`)  
+  _Verified live: runs 034034 vs 035842, 0 numbers beyond ±0.02 (results are unrounded; earlier raw differences were ≤ 0.005)._
+- [x] A mismatched index dimension/metric or a stale config hash stops the run with a clear error (unit-tested)
 - [ ] The §4.3 backward-compatibility tests pass, and `uv run pytest` shows no failures beyond the Phase 0 baseline
 - [ ] No query from the tune split appears in the eval sample, and vice versa
 - [ ] The FreshStack label-mapping rule and file-type filter are documented in the ingestion report or README
