@@ -478,7 +478,7 @@ The MVP is done when all of these hold:
   - Planner and agent: `qwen3:8b` (thinking disabled) vs. gpt-4o-mini, as a 2×2 against planner and agent routing. Question: does the planner-vs-agent conclusion hold with a small local model?
   - Reported as labeled extra rows next to the gpt-4o-mini reference, never as a replacement.
 - **Scale:** pools above 5,000 items (the FreshStack corpus is unaffected).
-- **Retrieval:** hybrid BM25 + dense; doc2query (several representative queries per function) as an ablation; a code-specific embedding model (needs its own index); reranker tuning; query rewriting.
+- **Retrieval (decided Sprint 2 phase 0):** RRF fusion of `code-desc` and `code-raw` is **no longer deferred**: either-hits@10 was 0.86 vs. 0.76 best single (gate: +0.05), and fused nDCG@10 on the eval split is 0.520 vs. 0.469 (`code-desc`, CI excludes 0) and 0.510 (`code-raw`, CI includes 0). `code_active` stays `code_desc`; wiring `code-fused` into `search_code` is not done yet. Still deferred: hybrid BM25 + dense; doc2query (several representative queries per function) as an ablation; a code-specific embedding model (needs its own index); reranker tuning; query rewriting.
 - **Corpus:** AWS-domain code (boto3, `buildspec.yml`), with the botocore check for made-up API calls; FreshStack temporal-drift re-evaluation on a newer snapshot.
 - **Generation:** execution-based evaluation (moto for AWS code); LLM-as-judge.
 - **Integration:** MCP adapter exposing `search_code` / `search_docs`; the support agent calling `search_code`; Streamlit tab; deployment.

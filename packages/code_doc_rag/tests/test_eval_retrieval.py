@@ -158,3 +158,48 @@ def test_cli_eval_compare_exit_codes(tmp_path, capsys):
     with pytest.raises(SystemExit) as bad:
         cli.main(["eval", "compare", str(f1), str(f2)])
     assert bad.value.code == 1
+
+
+# --- Sprint 2 phase 0: overlap ---------------------------------------------------------------
+
+
+def test_check_same_ids():
+    assert eval_retrieval.check_same_ids({"a", "b"}, {"b", "a"}) == {"count": 2}
+    with pytest.raises(ValueError, match="1 ids only in the first, 0 only in the second"):
+        eval_retrieval.check_same_ids({"a", "b"}, {"a"})
+
+
+def test_namespace_ids_flattens_pages():
+    vs = SimpleNamespace(index=SimpleNamespace(list=lambda namespace: iter([["a", "b"], ["c"]])))
+    assert eval_retrieval.namespace_ids(vs, "ns") == {"a", "b", "c"}
+
+
+def test_overlap_counts_hand_built():
+    desc = {"q1": 1, "q2": 1, "q3": None, "q4": None, "q5": 8}
+    raw = {"q1": 2, "q2": None, "q3": 3, "q4": None, "q5": 2}
+    c5 = eval_retrieval.overlap_counts(desc, raw, 5)
+    assert (c5["both"], c5["only_desc"], c5["only_raw"], c5["neither"]) == (1, 1, 2, 1)
+    assert c5["either"] == 0.8 and c5["best_single"] == 0.6  # q5 desc rank 8 is outside k=5
+    c10 = eval_retrieval.overlap_counts(desc, raw, 10)
+    assert (c10["both"], c10["only_desc"], c10["only_raw"], c10["neither"]) == (2, 1, 1, 1)
+
+
+def test_fusion_gate_boundary():
+    base = {"either": 0.60, "best_single": 0.55}
+    assert eval_retrieval.fusion_gate(base)["build_fusion"] is True
+    assert (
+        eval_retrieval.fusion_gate({"either": 0.59, "best_single": 0.55})["build_fusion"] is False
+    )
+
+
+def test_relevant_ranks_and_examples():
+    vs = FakeVS({"a": ["d2", "d1"], "b": ["d2", "d3"]})
+    run = eval_retrieval.evaluate_namespace(
+        vs, {"a": "a", "b": "b"}, {"a": ["d1"], "b": ["d1"]}, ["recall@5"], "x", "toy"
+    )
+    rel = {"a": ["d1"], "b": ["d1"]}
+    ranks = eval_retrieval.relevant_ranks(run, rel)
+    assert ranks == {"a": 2, "b": None}
+    ex = eval_retrieval.list_examples({"a": "qa", "b": "qb"}, rel, ranks, {"a": None, "b": None})
+    assert [e["query_id"] for e in ex["only_desc"]] == ["a"]
+    assert [e["query_id"] for e in ex["neither"]] == ["b"] and ex["only_raw"] == []

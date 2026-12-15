@@ -22,21 +22,21 @@ Decide how code is retrieved (description index, raw index, or a fusion of both)
 
 Question: do `code-desc` and `code-raw` fail on different queries? If they do, fusing them (reciprocal rank fusion, RRF) can beat either one. All analysis and tuning use the **tune split** (100 CosQA valid queries); the eval split is touched only once, at the end.
 
-- [ ] Run the missing Sprint 1 check: `code-desc` and `code-raw` hold the same ids (fetch the pool ids from both namespaces and compare)
-- [ ] Add `eval overlap` (logic in `eval_retrieval.py`): evaluate both namespaces on the tune split and count, at k=5 and k=10, queries where **both hit**, **only desc hits**, **only raw hits**, **both miss** (hit = a relevant item in the top k)
-- [ ] Report the "either hits" rate (the ceiling for any fusion) next to the best single route; write `overlap.json` and `overlap.md` under `eval/results/<timestamp>/`
-- [ ] List up to 10 queries each for "only desc hits", "only raw hits" and "both miss" (query text, relevant id, rank of the relevant item in each route)
-- [ ] Read ~20 of the listed failures and label each: label noise (a reasonable result marked wrong), vocabulary mismatch, or ambiguous query; write the counts and two or three examples in the execution log
-- [ ] **Decision gate** (rule fixed before running): build fusion only if "either hits" at k=10 is at least 5 points above the best single route. Otherwise record "no fusion" and stop here
-- [ ] Record the decision in the execution log and `design.md` §14 (fusion is no longer deferred, or is confirmed as not worth it); set `code_active` in the config accordingly, keeping the Sprint 1 table as the reference
-- [ ] Unit tests for the overlap counts (hand-built per-query hits) and for the same-ids check
+- [x] Run the missing Sprint 1 check: `code-desc` and `code-raw` hold the same ids (fetch the pool ids from both namespaces and compare)
+- [x] Add `eval overlap` (logic in `eval_retrieval.py`): evaluate both namespaces on the tune split and count, at k=5 and k=10, queries where **both hit**, **only desc hits**, **only raw hits**, **both miss** (hit = a relevant item in the top k)
+- [x] Report the "either hits" rate (the ceiling for any fusion) next to the best single route; write `overlap.json` and `overlap.md` under `eval/results/<timestamp>/`
+- [x] List up to 10 queries each for "only desc hits", "only raw hits" and "both miss" (query text, relevant id, rank of the relevant item in each route)
+- [x] Read ~20 of the listed failures and label each: label noise (a reasonable result marked wrong), vocabulary mismatch, or ambiguous query; write the counts and two or three examples in the execution log
+- [x] **Decision gate** (rule fixed before running): build fusion only if "either hits" at k=10 is at least 5 points above the best single route. Otherwise record "no fusion" and stop here
+- [x] Record the decision in the execution log and `design.md` §14 (fusion is no longer deferred, or is confirmed as not worth it); set `code_active` in the config accordingly, keeping the Sprint 1 table as the reference
+- [x] Unit tests for the overlap counts (hand-built per-query hits) and for the same-ids check
 
 Only if the gate says go:
 
-- [ ] `fusion.py`: `rrf(rankings, c=60)` merges ranked `doc_id` lists from the two namespaces; both share ids, so no mapping is needed; ties break by `doc_id` so results are deterministic
-- [ ] Tune `c` (try 20 and 60) on the tune split only; then run the eval split once and compare fused vs. the best single route with the paired bootstrap 95% CI (`eval compare` tolerance applies to reruns)
-- [ ] Add a `code-fused` row to the results table; the query is embedded once and sent to both namespaces
-- [ ] Unit tests: RRF on hand-computed rankings, a doc present in only one list, deterministic tie-breaking
+- [x] `fusion.py`: `rrf(rankings, c=60)` merges ranked `doc_id` lists from the two namespaces; both share ids, so no mapping is needed; ties break by `doc_id` so results are deterministic
+- [x] Tune `c` (try 20 and 60) on the tune split only; then run the eval split once and compare fused vs. the best single route with the paired bootstrap 95% CI (`eval compare` tolerance applies to reruns)
+- [x] Add a `code-fused` row to the results table; the query is embedded once and sent to both namespaces
+- [x] Unit tests: RRF on hand-computed rankings, a doc present in only one list, deterministic tie-breaking
 
 ## Phase 1 — Plan schema and retrieval tools (≈ 45 min)
 

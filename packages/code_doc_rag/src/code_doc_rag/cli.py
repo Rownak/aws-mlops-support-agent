@@ -43,6 +43,14 @@ def build_parser() -> argparse.ArgumentParser:
     ret.add_argument("--config", default=DEFAULT_CONFIG, help="Path to code_doc_rag.yaml.")
     ret.add_argument("--cache-dir", default="data/hf_cache", help="Hugging Face cache folder.")
     ret.add_argument("--out-dir", default=DEFAULT_RESULTS_DIR, help="Results parent folder.")
+    ovl = ev_sub.add_parser("overlap", help="Where code-desc and code-raw fail (tune split).")
+    ovl.add_argument("--config", default=DEFAULT_CONFIG, help="Path to code_doc_rag.yaml.")
+    ovl.add_argument("--cache-dir", default="data/hf_cache", help="Hugging Face cache folder.")
+    ovl.add_argument("--out-dir", default=DEFAULT_RESULTS_DIR, help="Results parent folder.")
+    fus = ev_sub.add_parser("fusion", help="RRF of code-desc and code-raw (tune c, eval once).")
+    fus.add_argument("--config", default=DEFAULT_CONFIG, help="Path to code_doc_rag.yaml.")
+    fus.add_argument("--cache-dir", default="data/hf_cache", help="Hugging Face cache folder.")
+    fus.add_argument("--out-dir", default=DEFAULT_RESULTS_DIR, help="Results parent folder.")
     cmp = ev_sub.add_parser(
         "compare", help="Check two results.json files agree within a tolerance."
     )
@@ -157,6 +165,24 @@ def run_eval_retrieval(args: argparse.Namespace, cfg: Config, store: Any) -> Non
     print(f"Results: {folder / 'results.md'} (and results.json)")
 
 
+def run_eval_overlap(args: argparse.Namespace, cfg: Config, store: Any) -> None:
+    """Run the same-ids check and overlap analysis (tune split) and print where it went."""
+    from code_doc_rag.eval_retrieval import run_overlap
+
+    store.check_compatible(cfg.embedding.model, cfg.embedding.metric)
+    folder = run_overlap(cfg, store, cache_dir=args.cache_dir, out_dir=args.out_dir)
+    print(f"Overlap: {folder / 'overlap.md'} (and overlap.json)")
+
+
+def run_eval_fusion(args: argparse.Namespace, cfg: Config, store: Any) -> None:
+    """Run the fusion eval (c tuned on the tune split, eval split run once) and print the path."""
+    from code_doc_rag.eval_retrieval import run_fusion
+
+    store.check_compatible(cfg.embedding.model, cfg.embedding.metric)
+    folder = run_fusion(cfg, store, cache_dir=args.cache_dir, out_dir=args.out_dir)
+    print(f"Fusion: {folder / 'fusion.md'} (and fusion.json)")
+
+
 def run_eval_compare(args: argparse.Namespace) -> int:
     """Compare two ``results.json`` files; needs no config, keys or network.
 
@@ -193,6 +219,10 @@ def main(argv: Sequence[str] | None = None) -> None:
             run_ingest(args, cfg, llm, store)
         elif args.eval_command == "retrieval":
             run_eval_retrieval(args, cfg, make_store(cfg))
+        elif args.eval_command == "fusion":
+            run_eval_fusion(args, cfg, make_store(cfg))
+        elif args.eval_command == "overlap":
+            run_eval_overlap(args, cfg, make_store(cfg))
     except (RuntimeError, ValueError, FileNotFoundError) as e:
         print(f"error: {e}", file=sys.stderr)
         raise SystemExit(2) from e
